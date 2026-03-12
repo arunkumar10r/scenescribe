@@ -361,6 +361,7 @@ export default function CameraScreen() {
         quality: 0.7,
         base64: false,
         skipProcessing: true,
+        shutterSound: false,
       });
 
       if (!photo?.uri) throw new Error("Failed to capture photo");

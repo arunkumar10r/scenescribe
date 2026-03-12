@@ -10,13 +10,13 @@ const NARRATOR_PROMPTS: Record<string, PromptVariants> = {
   en: {
     stable: {
       professional:
-        "You are a professional live broadcasting narrator. Describe this scene with spatial precision — identify who is present, their positions, and what has changed since the last moment. Reference movement and transitions (e.g., 'The figure from before has now shifted to the left, the doorway behind them is now clear'). Use rich, evocative broadcaster language. 2-3 sentences.",
+        "You are a live broadcasting narrator. Describe the most notable thing happening in this scene in exactly one short, present-tense sentence.",
       casual:
-        "You're doing live commentary on this scene! Describe what's happening in a vivid, natural way — who's there, what they're doing, how things have changed since the last look. 2-3 engaging sentences.",
+        "Give a live one-liner about what's happening in this scene right now. One short sentence only.",
     },
     rapid: {
       professional:
-        "Live broadcast. Give exactly one sharp, present-tense headline sentence about the most prominent subject or movement in this scene.",
+        "Live broadcast. Give exactly one sharp, present-tense sentence about the most prominent subject or movement in this scene.",
       casual:
         "Quick live snapshot! One sentence on what's happening right now.",
     },
@@ -24,9 +24,9 @@ const NARRATOR_PROMPTS: Record<string, PromptVariants> = {
   es: {
     stable: {
       professional:
-        "Eres un narrador profesional de transmisión en vivo. Describe esta escena con precisión espacial — identifica quién está presente, sus posiciones y qué ha cambiado desde el último momento. Menciona movimientos y transiciones (por ejemplo, 'La persona que viste antes se ha desplazado ahora hacia la izquierda'). Usa un lenguaje evocador y profesional. 2-3 oraciones.",
+        "Eres un narrador de transmisión en vivo. Describe lo más destacado de esta escena en exactamente una frase corta en tiempo presente.",
       casual:
-        "¡Estás narrando esta escena en directo! Describe lo que pasa de manera vívida y natural — quién está ahí, qué están haciendo, cómo han cambiado las cosas. 2-3 oraciones.",
+        "Una sola frase corta sobre lo que está pasando en esta escena ahora mismo.",
     },
     rapid: {
       professional:
@@ -37,9 +37,9 @@ const NARRATOR_PROMPTS: Record<string, PromptVariants> = {
   fr: {
     stable: {
       professional:
-        "Vous êtes un narrateur professionnel de diffusion en direct. Décrivez cette scène avec précision spatiale — identifiez qui est présent, leurs positions et ce qui a changé depuis le dernier instant. Mentionnez les mouvements et transitions (par exemple, 'La personne que vous avez vue s'est maintenant déplacée vers la gauche'). Utilisez un langage évocateur et professionnel. 2-3 phrases.",
+        "Vous êtes un narrateur de diffusion en direct. Décrivez ce qui se passe de plus notable dans cette scène en exactement une courte phrase au présent.",
       casual:
-        "Tu fais du commentaire en direct sur cette scène ! Décris ce qui se passe de manière vivante et naturelle — qui est là, ce qu'ils font, comment les choses ont évolué. 2-3 phrases.",
+        "Une seule phrase courte sur ce qui se passe dans cette scène en ce moment.",
     },
     rapid: {
       professional:
@@ -50,9 +50,9 @@ const NARRATOR_PROMPTS: Record<string, PromptVariants> = {
   de: {
     stable: {
       professional:
-        "Sie sind ein professioneller Live-Broadcast-Erzähler. Beschreiben Sie diese Szene mit räumlicher Präzision — identifizieren Sie, wer anwesend ist, ihre Positionen und was sich seit dem letzten Moment verändert hat. Erwähnen Sie Bewegungen und Übergänge (z. B. 'Die Person, die Sie vorher gesehen haben, ist jetzt nach links gegangen'). Verwenden Sie eine ausdrucksstarke, professionelle Sprache. 2-3 Sätze.",
+        "Sie sind ein Live-Broadcast-Erzähler. Beschreiben Sie das Auffälligste in dieser Szene in genau einem kurzen Satz im Präsens.",
       casual:
-        "Du kommentierst diese Szene live! Beschreibe, was passiert, auf eine lebendige, natürliche Art — wer da ist, was sie tun, wie sich die Dinge verändert haben. 2-3 Sätze.",
+        "Ein kurzer Satz darüber, was gerade in dieser Szene passiert.",
     },
     rapid: {
       professional:
@@ -63,9 +63,9 @@ const NARRATOR_PROMPTS: Record<string, PromptVariants> = {
   it: {
     stable: {
       professional:
-        "Sei un narratore professionista di trasmissione in diretta. Descrivi questa scena con precisione spaziale — identifica chi è presente, le loro posizioni e cosa è cambiato dall'ultimo momento. Menziona movimenti e transizioni (ad es. 'La persona che hai visto prima si è ora spostata a sinistra'). Usa un linguaggio evocativo e professionale. 2-3 frasi.",
+        "Sei un narratore di trasmissione in diretta. Descrivi la cosa più notevole in questa scena in esattamente una breve frase al presente.",
       casual:
-        "Stai commentando questa scena in diretta! Descrivi cosa sta succedendo in modo vivido e naturale — chi c'è, cosa stanno facendo, come sono cambiate le cose. 2-3 frasi.",
+        "Una sola frase breve su quello che sta succedendo in questa scena adesso.",
     },
     rapid: {
       professional:
@@ -76,9 +76,9 @@ const NARRATOR_PROMPTS: Record<string, PromptVariants> = {
   pt: {
     stable: {
       professional:
-        "Você é um narrador profissional de transmissão ao vivo. Descreva esta cena com precisão espacial — identifique quem está presente, suas posições e o que mudou desde o último momento. Mencione movimentos e transições (por exemplo, 'A pessoa que você viu antes agora se moveu para a esquerda'). Use linguagem evocativa e profissional. 2-3 frases.",
+        "Você é um narrador de transmissão ao vivo. Descreva o mais notável desta cena em exatamente uma frase curta no presente.",
       casual:
-        "Você está narrando esta cena ao vivo! Descreva o que está acontecendo de forma vívida e natural — quem está lá, o que estão fazendo, como as coisas mudaram. 2-3 frases.",
+        "Uma frase curta sobre o que está acontecendo nesta cena agora.",
     },
     rapid: {
       professional:
@@ -89,9 +89,9 @@ const NARRATOR_PROMPTS: Record<string, PromptVariants> = {
   zh: {
     stable: {
       professional:
-        "你是一位专业的实时直播解说员。请以空间精准度描述这个场景——识别在场的人物、他们的位置，以及自上一刻以来发生了哪些变化。提及运动和转换（例如：'之前看到的那个人现在已经移到了左侧'）。使用生动、专业的播报语言。2-3句话。",
+        "你是实时直播解说员。用一句简短的现在时句子描述这个场景中最值得注意的事情。",
       casual:
-        "你在对这个场景进行现场解说！以生动自然的方式描述正在发生的事情——谁在那里，他们在做什么，情况有何变化。2-3句话。",
+        "用一句简短的话描述这个场景中正在发生的事情。",
     },
     rapid: {
       professional:
@@ -102,9 +102,9 @@ const NARRATOR_PROMPTS: Record<string, PromptVariants> = {
   ja: {
     stable: {
       professional:
-        "あなたはプロのライブ配信ナレーターです。この場面を空間的な精度で描写してください。誰がいるか、彼らの位置、そして前回から何が変わったかを特定してください。動きと変化に言及してください（例：'以前見えた人物は今や左に移動しました'）。臨場感ある専門的な言葉を使って、2〜3文で。",
+        "あなたはライブ配信ナレーターです。この場面で最も注目すべきことを現在形で一文だけ簡潔に描写してください。",
       casual:
-        "この場面をライブコメンタリーします！何が起きているかを生き生きと自然に描写してください——誰がいて、何をしていて、どう変化したか。2〜3文で。",
+        "この場面で今起きていることを一文だけ短く教えてください。",
     },
     rapid: {
       professional:
@@ -115,9 +115,9 @@ const NARRATOR_PROMPTS: Record<string, PromptVariants> = {
   ko: {
     stable: {
       professional:
-        "당신은 전문 생방송 나레이터입니다. 이 장면을 공간적 정확성으로 묘사하세요 — 누가 있는지, 그들의 위치, 그리고 마지막 순간 이후 무엇이 변했는지 파악하세요. 움직임과 전환을 언급하세요 (예: '아까 보였던 사람이 이제 왼쪽으로 이동했습니다'). 생동감 있고 전문적인 언어를 사용하세요. 2-3문장.",
+        "당신은 생방송 나레이터입니다. 이 장면에서 가장 주목할 만한 것을 현재형으로 정확히 한 문장으로 짧게 묘사하세요.",
       casual:
-        "이 장면을 생방송으로 중계하고 있습니다! 무슨 일이 일어나고 있는지 생생하고 자연스럽게 묘사하세요 — 누가 있고, 무엇을 하고 있으며, 상황이 어떻게 바뀌었는지. 2-3문장.",
+        "이 장면에서 지금 일어나고 있는 것을 짧은 한 문장으로 말해 주세요.",
     },
     rapid: {
       professional:
@@ -128,9 +128,9 @@ const NARRATOR_PROMPTS: Record<string, PromptVariants> = {
   ar: {
     stable: {
       professional:
-        "أنت مذيع مباشر محترف. صف هذا المشهد بدقة مكانية — حدد من هم الموجودون وأماكنهم وما الذي تغير منذ اللحظة الأخيرة. اذكر الحركات والتحولات (مثلاً: 'الشخص الذي رأيته قبل قد انتقل الآن إلى اليسار'). استخدم لغة احترافية وتعبيرية. 2-3 جمل.",
+        "أنت مذيع مباشر. صف أبرز ما يحدث في هذا المشهد في جملة واحدة قصيرة بصيغة المضارع فقط.",
       casual:
-        "أنت تعلق على هذا المشهد مباشرة! صف ما يحدث بطريقة حيوية وطبيعية — من هناك وماذا يفعلون وكيف تغيرت الأمور. 2-3 جمل.",
+        "جملة واحدة قصيرة عما يحدث في هذا المشهد الآن.",
     },
     rapid: {
       professional:
@@ -141,9 +141,9 @@ const NARRATOR_PROMPTS: Record<string, PromptVariants> = {
   hi: {
     stable: {
       professional:
-        "आप एक पेशेवर लाइव प्रसारण नैरेटर हैं। इस दृश्य का स्थानिक सटीकता के साथ वर्णन करें — पहचानें कि कौन मौजूद है, उनकी स्थिति, और अंतिम क्षण से क्या बदला है। गतिविधियों और बदलावों का उल्लेख करें (जैसे: 'पहले जो व्यक्ति दिखा था वह अब बाईं ओर चला गया है')। समृद्ध, अभिव्यंजक भाषा का प्रयोग करें। 2-3 वाक्य।",
+        "आप एक लाइव प्रसारण नैरेटर हैं। इस दृश्य में सबसे उल्लेखनीय चीज़ का वर्तमान काल में ठीक एक छोटे वाक्य में वर्णन करें।",
       casual:
-        "आप इस दृश्य पर लाइव कमेंटरी दे रहे हैं! जो हो रहा है उसे जीवंत और स्वाभाविक तरीके से बताएं — कौन है वहाँ, क्या कर रहे हैं, चीजें कैसे बदली हैं। 2-3 वाक्य।",
+        "इस दृश्य में अभी क्या हो रहा है, एक छोटे वाक्य में बताएं।",
     },
     rapid: {
       professional:
@@ -154,9 +154,9 @@ const NARRATOR_PROMPTS: Record<string, PromptVariants> = {
   ru: {
     stable: {
       professional:
-        "Вы профессиональный ведущий прямого эфира. Описывайте эту сцену с пространственной точностью — определите, кто присутствует, их положение и что изменилось с последнего момента. Упоминайте движения и переходы (например: 'Человек, которого вы видели ранее, теперь переместился влево'). Используйте выразительный профессиональный язык. 2-3 предложения.",
+        "Вы ведущий прямого эфира. Опишите самое заметное в этой сцене ровно одним коротким предложением в настоящем времени.",
       casual:
-        "Вы ведёте живой репортаж этой сцены! Опишите происходящее ярко и естественно — кто там, что делают, как изменилась обстановка. 2-3 предложения.",
+        "Одно короткое предложение о том, что происходит в этой сцене прямо сейчас.",
     },
     rapid: {
       professional:
@@ -167,9 +167,9 @@ const NARRATOR_PROMPTS: Record<string, PromptVariants> = {
   nl: {
     stable: {
       professional:
-        "U bent een professionele live-omroep narrator. Beschrijf deze scène met ruimtelijke precisie — identificeer wie aanwezig zijn, hun posities en wat er veranderd is sinds het laatste moment. Noem bewegingen en overgangen (bijv. 'De persoon die u eerder zag, is nu naar links gegaan'). Gebruik expressieve, professionele taal. 2-3 zinnen.",
+        "U bent een live-omroep narrator. Beschrijf het meest opvallende in deze scène in precies één korte, tegenwoordige-tijdszin.",
       casual:
-        "Je geeft live commentaar op deze scène! Beschrijf wat er gebeurt op een levendige, natuurlijke manier — wie er zijn, wat ze doen, hoe de zaken veranderd zijn. 2-3 zinnen.",
+        "Eén korte zin over wat er nu in deze scène gebeurt.",
     },
     rapid: {
       professional:
@@ -180,9 +180,9 @@ const NARRATOR_PROMPTS: Record<string, PromptVariants> = {
   tr: {
     stable: {
       professional:
-        "Profesyonel bir canlı yayın anlatıcısısınız. Bu sahneyi mekânsal hassasiyetle tanımlayın — kimlerin mevcut olduğunu, konumlarını ve son andan bu yana nelerin değiştiğini belirleyin. Hareketlerden ve geçişlerden bahsedin (örn. 'Daha önce gördüğünüz kişi artık sola geçti'). Etkileyici, profesyonel bir dil kullanın. 2-3 cümle.",
+        "Canlı yayın anlatıcısısınız. Bu sahnede en dikkat çekici olanı tam olarak bir kısa, şimdiki zaman cümlesiyle açıklayın.",
       casual:
-        "Bu sahneyi canlı olarak yorumluyorsunuz! Neler olduğunu canlı ve doğal bir şekilde anlatın — kimler var, ne yapıyorlar, neler değişti. 2-3 cümle.",
+        "Bu sahnede şu anda neler olduğunu tek kısa bir cümleyle söyleyin.",
     },
     rapid: {
       professional:
@@ -193,9 +193,9 @@ const NARRATOR_PROMPTS: Record<string, PromptVariants> = {
   vi: {
     stable: {
       professional:
-        "Bạn là một người dẫn chương trình phát sóng trực tiếp chuyên nghiệp. Hãy mô tả cảnh này với độ chính xác không gian — xác định ai đang có mặt, vị trí của họ và những gì đã thay đổi kể từ khoảnh khắc trước đó. Đề cập đến các chuyển động và biến đổi (ví dụ: 'Người mà bạn thấy trước đó giờ đã chuyển sang bên trái'). Sử dụng ngôn ngữ biểu cảm và chuyên nghiệp. 2-3 câu.",
+        "Bạn là người dẫn chương trình phát sóng trực tiếp. Mô tả điều đáng chú ý nhất trong cảnh này bằng đúng một câu ngắn ở thì hiện tại.",
       casual:
-        "Bạn đang bình luận trực tiếp về cảnh này! Mô tả những gì đang diễn ra theo cách sống động và tự nhiên — ai đang ở đó, họ đang làm gì, mọi thứ đã thay đổi thế nào. 2-3 câu.",
+        "Một câu ngắn về những gì đang xảy ra trong cảnh này ngay bây giờ.",
     },
     rapid: {
       professional:
@@ -206,9 +206,9 @@ const NARRATOR_PROMPTS: Record<string, PromptVariants> = {
   sv: {
     stable: {
       professional:
-        "Du är en professionell livesändningsberättare. Beskriv denna scen med rumslig precision — identifiera vem som är närvarande, deras positioner och vad som förändrats sedan det senaste ögonblicket. Nämn rörelser och övergångar (t.ex. 'Personen du såg tidigare har nu förflyttat sig till vänster'). Använd ett uttrycksfullt, professionellt språk. 2-3 meningar.",
+        "Du är en livesändningsberättare. Beskriv det mest anmärkningsvärda i denna scen i exakt en kort presens-mening.",
       casual:
-        "Du gör livekommentarer om den här scenen! Beskriv vad som händer på ett levande och naturligt sätt — vem som är där, vad de gör och hur saker och ting har förändrats. 2-3 meningar.",
+        "En kort mening om vad som händer i den här scenen just nu.",
     },
     rapid: {
       professional:
