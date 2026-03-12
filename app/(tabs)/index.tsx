@@ -1,4 +1,9 @@
-import React, { useRef, useState, useCallback, useEffect } from "react";
+import React, {
+  useRef,
+  useState,
+  useCallback,
+  useEffect,
+} from "react";
 import {
   View,
   Text,
@@ -6,6 +11,7 @@ import {
   TouchableOpacity,
   ScrollView,
   ActivityIndicator,
+  Pressable,
 } from "react-native";
 import { CameraView, useCameraPermissions } from "expo-camera";
 import * as Haptics from "expo-haptics";
@@ -13,48 +19,295 @@ import * as Speech from "expo-speech";
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useImageAnalysis } from "@fastshot/ai";
+import Animated, {
+  useSharedValue,
+  useAnimatedStyle,
+  withRepeat,
+  withSequence,
+  withTiming,
+  cancelAnimation,
+  Easing,
+} from "react-native-reanimated";
+import { Accelerometer } from "expo-sensors";
 import { useAppContext } from "@/hooks/useAppContext";
 import { Colors } from "@/constants/theme";
-import PulseButton from "@/components/PulseButton";
+import { buildNarratorPrompt } from "@/utils/buildPrompt";
 
-type AnalysisStatus = "idle" | "capturing" | "analyzing" | "narrating" | "done";
+// ─── Types ────────────────────────────────────────────────────────────────────
+type AnalysisStatus =
+  | "idle"
+  | "capturing"
+  | "analyzing"
+  | "narrating"
+  | "done";
+type MotionLevel = "stable" | "rapid";
 
+// ─── Sub-Components ───────────────────────────────────────────────────────────
+
+function LiveIndicator() {
+  const opacity = useSharedValue(1);
+
+  useEffect(() => {
+    opacity.value = withRepeat(
+      withSequence(
+        withTiming(1, { duration: 50 }),
+        withTiming(0.12, { duration: 650, easing: Easing.out(Easing.ease) }),
+        withTiming(1, { duration: 650, easing: Easing.in(Easing.ease) })
+      ),
+      -1,
+      false
+    );
+    return () => cancelAnimation(opacity);
+  }, [opacity]);
+
+  const dotStyle = useAnimatedStyle(() => ({ opacity: opacity.value }));
+
+  return (
+    <View style={liveStyles.container}>
+      <Animated.View style={[liveStyles.dot, dotStyle]} />
+      <Text style={liveStyles.text}>LIVE</Text>
+    </View>
+  );
+}
+
+const liveStyles = StyleSheet.create({
+  container: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    backgroundColor: "rgba(220,40,40,0.18)",
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: "rgba(220,40,40,0.45)",
+  },
+  dot: {
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
+    backgroundColor: "#FF3B3B",
+  },
+  text: {
+    color: "#FF5A5A",
+    fontSize: 11,
+    fontWeight: "800",
+    letterSpacing: 1.8,
+  },
+});
+
+// ─── Wave Bar ─────────────────────────────────────────────────────────────────
+interface WaveBarProps {
+  maxRatio: number;
+  isActive: boolean;
+  durationOffset: number;
+}
+function WaveBar({ maxRatio, isActive, durationOffset }: WaveBarProps) {
+  const h = useSharedValue(3);
+
+  useEffect(() => {
+    if (isActive) {
+      const dur = 160 + durationOffset;
+      h.value = withRepeat(
+        withSequence(
+          withTiming(maxRatio * 28, { duration: dur }),
+          withTiming(3, { duration: dur })
+        ),
+        -1,
+        false
+      );
+    } else {
+      cancelAnimation(h);
+      h.value = withTiming(3, { duration: 200 });
+    }
+    return () => cancelAnimation(h);
+  }, [isActive, h, maxRatio, durationOffset]);
+
+  const style = useAnimatedStyle(() => ({ height: h.value }));
+  return <Animated.View style={[waveStyles.bar, style]} />;
+}
+
+const WAVE_BARS = [0.4, 0.7, 1.0, 0.65, 0.9, 0.5, 0.8, 0.45, 0.75, 0.35, 0.6, 0.85];
+
+function AudioWaveform({ isActive }: { isActive: boolean }) {
+  return (
+    <View style={waveStyles.container}>
+      {WAVE_BARS.map((ratio, i) => (
+        <WaveBar
+          key={i}
+          maxRatio={ratio}
+          isActive={isActive}
+          durationOffset={(i % 4) * 55}
+        />
+      ))}
+    </View>
+  );
+}
+
+const waveStyles = StyleSheet.create({
+  container: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 3,
+    height: 32,
+    paddingHorizontal: 4,
+  },
+  bar: {
+    width: 3,
+    backgroundColor: Colors.primary,
+    borderRadius: 2,
+  },
+});
+
+// ─── Focus Reticle ────────────────────────────────────────────────────────────
+function FocusReticle({ size = 90 }: { size?: number }) {
+  const cornerSize = 18;
+  const borderW = 2;
+  const c = "rgba(255,255,255,0.85)";
+  return (
+    <View style={{ width: size, height: size, position: "relative" }}>
+      {/* TL */}
+      <View
+        style={{
+          position: "absolute",
+          top: 0,
+          left: 0,
+          width: cornerSize,
+          height: cornerSize,
+          borderTopWidth: borderW,
+          borderLeftWidth: borderW,
+          borderColor: c,
+        }}
+      />
+      {/* TR */}
+      <View
+        style={{
+          position: "absolute",
+          top: 0,
+          right: 0,
+          width: cornerSize,
+          height: cornerSize,
+          borderTopWidth: borderW,
+          borderRightWidth: borderW,
+          borderColor: c,
+        }}
+      />
+      {/* BL */}
+      <View
+        style={{
+          position: "absolute",
+          bottom: 0,
+          left: 0,
+          width: cornerSize,
+          height: cornerSize,
+          borderBottomWidth: borderW,
+          borderLeftWidth: borderW,
+          borderColor: c,
+        }}
+      />
+      {/* BR */}
+      <View
+        style={{
+          position: "absolute",
+          bottom: 0,
+          right: 0,
+          width: cornerSize,
+          height: cornerSize,
+          borderBottomWidth: borderW,
+          borderRightWidth: borderW,
+          borderColor: c,
+        }}
+      />
+      {/* Center dot */}
+      <View
+        style={{
+          position: "absolute",
+          top: size / 2 - 2,
+          left: size / 2 - 2,
+          width: 4,
+          height: 4,
+          borderRadius: 2,
+          backgroundColor: "rgba(255,255,255,0.6)",
+        }}
+      />
+    </View>
+  );
+}
+
+// ─── Main Screen ──────────────────────────────────────────────────────────────
 export default function CameraScreen() {
   const insets = useSafeAreaInsets();
   const cameraRef = useRef<CameraView>(null);
   const [permission, requestPermission] = useCameraPermissions();
-  const [autoNarrate, setAutoNarrate] = useState(false);
+
+  // Core state
+  const [liveMode, setLiveMode] = useState(true);
   const [status, setStatus] = useState<AnalysisStatus>("idle");
   const [description, setDescription] = useState<string>("");
   const [errorMsg, setErrorMsg] = useState<string>("");
   const [isSpeaking, setIsSpeaking] = useState(false);
-  const autoNarrateTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [cameraReady, setCameraReady] = useState(false);
+  const [motionLevel, setMotionLevel] = useState<MotionLevel>("stable");
+
+  // Refs (mutable, no re-render)
+  const liveModeRef = useRef(true);
+  const isProcessingRef = useRef(false);
+  const analyzeCallbackRef = useRef<(() => Promise<void>) | null>(null);
+  const nextTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const cameraStartTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const motionHistoryRef = useRef<number[]>([]);
 
   const { settings, addEntry } = useAppContext();
-  const { analyzeImage, isLoading: isAnalyzing } = useImageAnalysis();
+  const { analyzeImage } = useImageAnalysis();
 
-  // Cleanup speech and timers on unmount
+  // ── Sync live mode ref ───────────────────────────────────────────────────
+  useEffect(() => {
+    liveModeRef.current = liveMode;
+    if (!liveMode) {
+      if (nextTimerRef.current) clearTimeout(nextTimerRef.current);
+      // Stop ongoing speech when live mode is turned off
+      Speech.stop();
+      setIsSpeaking(false);
+      if (status === "narrating") setStatus("idle");
+    }
+  }, [liveMode, status]);
+
+  // ── Cleanup on unmount ───────────────────────────────────────────────────
   useEffect(() => {
     return () => {
       Speech.stop();
-      if (autoNarrateTimer.current) clearTimeout(autoNarrateTimer.current);
+      if (nextTimerRef.current) clearTimeout(nextTimerRef.current);
+      if (cameraStartTimerRef.current) clearTimeout(cameraStartTimerRef.current);
     };
   }, []);
 
-  // Auto narrate interval
+  // ── Accelerometer ────────────────────────────────────────────────────────
   useEffect(() => {
-    if (autoNarrate && status === "idle") {
-      autoNarrateTimer.current = setTimeout(() => {
-        handleAnalyze();
-      }, 5000);
+    let subscription: ReturnType<typeof Accelerometer.addListener> | null =
+      null;
+    try {
+      Accelerometer.setUpdateInterval(350);
+      subscription = Accelerometer.addListener(({ x, y, z }) => {
+        const magnitude = Math.sqrt(x * x + y * y + z * z);
+        const movement = Math.abs(magnitude - 1.0); // remove gravity baseline
+        motionHistoryRef.current = [
+          ...motionHistoryRef.current.slice(-5),
+          movement,
+        ];
+        const avg =
+          motionHistoryRef.current.reduce((a, b) => a + b, 0) /
+          motionHistoryRef.current.length;
+        setMotionLevel(avg > 0.28 ? "rapid" : "stable");
+      });
+    } catch {
+      // Sensor not available on this device — fall back to stable
     }
     return () => {
-      if (autoNarrateTimer.current) clearTimeout(autoNarrateTimer.current);
+      subscription?.remove();
     };
-    // handleAnalyze is intentionally excluded to avoid re-triggering on every render
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [autoNarrate, status]);
+  }, []);
 
+  // ── Haptics helper ───────────────────────────────────────────────────────
   const triggerHaptic = useCallback(
     (type: "light" | "medium" | "heavy" | "success" | "error") => {
       if (!settings.hapticEnabled) return;
@@ -79,45 +332,25 @@ export default function CameraScreen() {
     [settings.hapticEnabled]
   );
 
-  const speakDescription = useCallback(
-    async (text: string) => {
-      try {
-        await Speech.stop();
-        setIsSpeaking(true);
-        setStatus("narrating");
-        triggerHaptic("light");
-
-        await new Promise<void>((resolve) => {
-          Speech.speak(text, {
-            language: settings.language.speechCode,
-            rate: settings.voiceSpeed,
-            pitch: 1.0,
-            onDone: () => {
-              setIsSpeaking(false);
-              setStatus("done");
-              resolve();
-            },
-            onError: () => {
-              setIsSpeaking(false);
-              setStatus("done");
-              resolve();
-            },
-          });
-        });
-      } catch {
-        setIsSpeaking(false);
-        setStatus("done");
+  // ── Schedule next live-loop capture ─────────────────────────────────────
+  // Uses a ref to call handleAnalyze — avoids circular deps in useCallback
+  const scheduleNextCapture = useCallback(() => {
+    if (!liveModeRef.current) return;
+    if (nextTimerRef.current) clearTimeout(nextTimerRef.current);
+    nextTimerRef.current = setTimeout(() => {
+      if (liveModeRef.current && !isProcessingRef.current) {
+        analyzeCallbackRef.current?.();
       }
-    },
-    [settings.language.speechCode, settings.voiceSpeed, triggerHaptic]
-  );
+    }, 700);
+  }, []);
 
+  // ── Main capture-analyze-narrate cycle ──────────────────────────────────
   const handleAnalyze = useCallback(async () => {
-    if (status === "capturing" || status === "analyzing" || isAnalyzing) return;
-
-    triggerHaptic("medium");
+    if (isProcessingRef.current) return;
+    isProcessingRef.current = true;
     setErrorMsg("");
     setStatus("capturing");
+    triggerHaptic("medium");
 
     try {
       const photo = await cameraRef.current?.takePictureAsync({
@@ -126,25 +359,49 @@ export default function CameraScreen() {
         skipProcessing: true,
       });
 
-      if (!photo?.uri) {
-        throw new Error("Failed to capture photo");
-      }
+      if (!photo?.uri) throw new Error("Failed to capture photo");
 
       setStatus("analyzing");
       triggerHaptic("light");
 
-      const prompt = `You are an accessibility assistant. Describe this scene in vivid detail for a visually impaired person. Include: what objects are present and their positions, any people and their actions, lighting conditions, spatial layout, any text visible, and any potential hazards or important elements. Be concise but thorough. Respond in ${settings.language.name}.`;
+      const prompt = buildNarratorPrompt(
+        settings.language.code,
+        motionLevel === "rapid",
+        settings.narrativeVerbosity,
+        settings.voicePersonality
+      );
 
-      const result = await analyzeImage({
-        imageUrl: photo.uri,
-        prompt,
-      });
+      const result = await analyzeImage({ imageUrl: photo.uri, prompt });
 
       if (result && typeof result === "string") {
         setDescription(result);
         triggerHaptic("success");
+
+        // Auto-save every narration to history (significant event tracking)
         await addEntry(result, settings.language.code, settings.language.name);
-        await speakDescription(result);
+
+        // Narrate
+        setStatus("narrating");
+        setIsSpeaking(true);
+        triggerHaptic("light");
+
+        await new Promise<void>((resolve) => {
+          Speech.speak(result, {
+            language: settings.language.speechCode,
+            rate: settings.voiceSpeed,
+            pitch: 1.0,
+            onDone: () => {
+              setIsSpeaking(false);
+              setStatus("idle");
+              resolve();
+            },
+            onError: () => {
+              setIsSpeaking(false);
+              setStatus("idle");
+              resolve();
+            },
+          });
+        });
       } else {
         throw new Error("No description received");
       }
@@ -154,43 +411,95 @@ export default function CameraScreen() {
       setErrorMsg(msg);
       setStatus("idle");
       triggerHaptic("error");
+    } finally {
+      isProcessingRef.current = false;
+      // Continue the live loop regardless of success/error
+      scheduleNextCapture();
     }
   }, [
-    status,
-    isAnalyzing,
     settings.language,
+    settings.voiceSpeed,
+    settings.narrativeVerbosity,
+    settings.voicePersonality,
+    motionLevel,
     analyzeImage,
     addEntry,
-    speakDescription,
     triggerHaptic,
+    scheduleNextCapture,
   ]);
 
-  const handleStopSpeech = useCallback(async () => {
-    await Speech.stop();
+  // Keep the ref updated whenever handleAnalyze is recreated
+  useEffect(() => {
+    analyzeCallbackRef.current = handleAnalyze;
+  }, [handleAnalyze]);
+
+  // ── Auto-start live mode when camera is ready ────────────────────────────
+  useEffect(() => {
+    if (cameraReady && liveModeRef.current && !isProcessingRef.current) {
+      cameraStartTimerRef.current = setTimeout(() => {
+        if (liveModeRef.current && !isProcessingRef.current) {
+          analyzeCallbackRef.current?.();
+        }
+      }, 900);
+    }
+    return () => {
+      if (cameraStartTimerRef.current) clearTimeout(cameraStartTimerRef.current);
+    };
+  }, [cameraReady]);
+
+  // ── Tap to Silence ───────────────────────────────────────────────────────
+  const handleTapToSilence = useCallback(() => {
+    if (!isSpeaking) return;
+    Speech.stop();
     setIsSpeaking(false);
     setStatus("idle");
-    triggerHaptic("light");
-  }, [triggerHaptic]);
-
-  const handleToggleAutoNarrate = useCallback(() => {
     triggerHaptic("medium");
-    setAutoNarrate((prev) => !prev);
-  }, [triggerHaptic]);
+    // Live loop will continue via scheduleNextCapture from finally block
+  }, [isSpeaking, triggerHaptic]);
 
-  const getStatusLabel = () => {
+  // ── Toggle live mode ─────────────────────────────────────────────────────
+  const handleToggleLiveMode = useCallback(() => {
+    triggerHaptic("medium");
+    setLiveMode((prev) => {
+      const next = !prev;
+      liveModeRef.current = next;
+      if (next && cameraReady && !isProcessingRef.current) {
+        setTimeout(() => {
+          if (liveModeRef.current && !isProcessingRef.current) {
+            analyzeCallbackRef.current?.();
+          }
+        }, 400);
+      }
+      return next;
+    });
+  }, [triggerHaptic, cameraReady]);
+
+  // ── Manual analyze (non-live mode) ──────────────────────────────────────
+  const handleManualAnalyze = useCallback(async () => {
+    if (isProcessingRef.current || isSpeaking) return;
+    // Temporarily disable live scheduling
+    if (nextTimerRef.current) clearTimeout(nextTimerRef.current);
+    await handleAnalyze();
+  }, [handleAnalyze, isSpeaking]);
+
+  // ── Status label ─────────────────────────────────────────────────────────
+  const getStatusLabel = (): string => {
     switch (status) {
       case "capturing":
-        return "Capturing image…";
+        return "Capturing…";
       case "analyzing":
-        return "Analyzing scene…";
+        return "Analyzing…";
       case "narrating":
         return "Narrating…";
       default:
-        return autoNarrate ? "Auto-Narrate active" : "Ready";
+        return motionLevel === "rapid" ? "Moving" : "Ready";
     }
   };
 
-  // Camera permission screens
+  const isProcessing =
+    status === "capturing" || status === "analyzing";
+
+  // ── Permission screens ───────────────────────────────────────────────────
   if (!permission) {
     return (
       <View style={styles.permissionContainer}>
@@ -210,7 +519,7 @@ export default function CameraScreen() {
         <Text style={styles.permissionTitle}>Camera Access Required</Text>
         <Text style={styles.permissionText}>
           Scenescribe needs camera access to analyze your environment and
-          provide audio descriptions.
+          provide live audio descriptions.
         </Text>
         <TouchableOpacity
           style={styles.permissionButton}
@@ -224,9 +533,6 @@ export default function CameraScreen() {
     );
   }
 
-  const isProcessing =
-    status === "capturing" || status === "analyzing" || isAnalyzing;
-
   return (
     <View style={styles.container}>
       {/* Full-screen camera */}
@@ -235,157 +541,216 @@ export default function CameraScreen() {
         style={StyleSheet.absoluteFillObject}
         facing="back"
         enableTorch={settings.flashlightAssist}
+        onCameraReady={() => setCameraReady(true)}
       />
 
-      {/* Dark gradient overlay at top */}
-      <View style={[styles.topOverlay, { paddingTop: insets.top + 8 }]}>
-        <View style={styles.headerRow}>
-          <View>
-            <Text
-              style={styles.appTitle}
-              accessibilityRole="header"
-              accessibilityLabel="Scenescribe Live Narrator"
-            >
-              Scenescribe
-            </Text>
-            <Text style={styles.appSubtitle}>Live Narrator</Text>
+      {/* Tap-to-silence gesture layer (covers camera area only) */}
+      <Pressable
+        style={styles.tapSilenceLayer}
+        onPress={handleTapToSilence}
+        accessibilityLabel={
+          isSpeaking ? "Tap to silence narration" : undefined
+        }
+        accessibilityRole={isSpeaking ? "button" : "none"}
+      />
+
+      {/* ── TOP HUD ─────────────────────────────────────── */}
+      <View style={[styles.topHud, { paddingTop: insets.top + 8 }]}>
+        <View style={styles.hudRow}>
+          {/* Left: LIVE indicator or status */}
+          <View style={styles.hudLeft}>
+            {liveMode ? (
+              <LiveIndicator />
+            ) : (
+              <View style={styles.manualBadge}>
+                <Ionicons name="pause-circle" size={12} color={Colors.textSecondary} />
+                <Text style={styles.manualBadgeText}>MANUAL</Text>
+              </View>
+            )}
           </View>
+
+          {/* Center: App title */}
+          <Text style={styles.appTitle} accessibilityRole="header">
+            Scenescribe
+          </Text>
+
+          {/* Right: Motion badge */}
           <View
             style={[
-              styles.statusBadge,
-              isProcessing && styles.statusBadgeActive,
+              styles.motionBadge,
+              motionLevel === "rapid" && styles.motionBadgeRapid,
             ]}
-            accessibilityLiveRegion="polite"
-            accessibilityLabel={`Status: ${getStatusLabel()}`}
           >
-            {isProcessing && (
-              <ActivityIndicator
-                size="small"
-                color={Colors.primary}
-                style={styles.statusSpinner}
-              />
-            )}
-            <Text style={styles.statusText}>{getStatusLabel()}</Text>
+            <Text style={styles.motionBadgeText}>
+              {motionLevel === "rapid" ? "🏃" : "🧍"}{" "}
+              {motionLevel === "rapid" ? "MOVING" : "STILL"}
+            </Text>
           </View>
         </View>
+
+        {/* Processing status bar */}
+        {isProcessing && (
+          <View style={styles.processingBar}>
+            <ActivityIndicator size="small" color={Colors.primary} />
+            <Text style={styles.processingText}>{getStatusLabel()}</Text>
+          </View>
+        )}
       </View>
 
-      {/* Description overlay */}
+      {/* ── FOCUS RETICLE (center) ───────────────────────── */}
+      <View style={styles.reticleWrapper} pointerEvents="none">
+        <FocusReticle size={100} />
+      </View>
+
+      {/* ── TAP TO SILENCE hint ──────────────────────────── */}
+      {isSpeaking && (
+        <View style={styles.silenceHintWrapper} pointerEvents="none">
+          <View style={styles.silenceHint}>
+            <Ionicons name="hand-left-outline" size={14} color="rgba(255,255,255,0.7)" />
+            <Text style={styles.silenceHintText}>Tap anywhere to silence</Text>
+          </View>
+        </View>
+      )}
+
+      {/* ── WAVEFORM (above subtitles) ───────────────────── */}
+      {isSpeaking && (
+        <View style={styles.waveformWrapper} pointerEvents="none">
+          <AudioWaveform isActive={isSpeaking} />
+        </View>
+      )}
+
+      {/* ── SUBTITLE OVERLAY ─────────────────────────────── */}
       {(description || errorMsg) && (
-        <View style={styles.descriptionOverlay}>
+        <View style={styles.subtitleOverlay} pointerEvents="none">
           <ScrollView
-            style={styles.descriptionScroll}
+            style={styles.subtitleScroll}
             showsVerticalScrollIndicator={false}
-            accessibilityLabel="Scene description"
+            accessibilityLabel="Live scene description"
           >
             {errorMsg ? (
               <View style={styles.errorRow}>
-                <Ionicons name="alert-circle" size={18} color={Colors.error} />
+                <Ionicons
+                  name="alert-circle"
+                  size={16}
+                  color={Colors.error}
+                  style={{ marginRight: 6 }}
+                />
                 <Text style={styles.errorText}>{errorMsg}</Text>
               </View>
             ) : (
-              <View style={styles.descriptionRow}>
-                <Ionicons
-                  name={isSpeaking ? "volume-high" : "volume-medium-outline"}
-                  size={18}
-                  color={Colors.primary}
-                  style={styles.descriptionIcon}
-                />
-                <Text style={styles.descriptionText}>{description}</Text>
-              </View>
+              <Text style={styles.subtitleText}>{description}</Text>
             )}
           </ScrollView>
         </View>
       )}
 
-      {/* Bottom controls */}
+      {/* ── BOTTOM CONTROLS ──────────────────────────────── */}
       <View
-        style={[
-          styles.bottomControls,
-          { paddingBottom: insets.bottom + 16 },
-        ]}
+        style={[styles.bottomControls, { paddingBottom: insets.bottom + 12 }]}
       >
-        {/* Auto-Narrate toggle & Stop button row */}
-        <View style={styles.secondaryRow}>
+        <View style={styles.controlsRow}>
+          {/* Live mode toggle */}
           <TouchableOpacity
             style={[
-              styles.autoNarrateBtn,
-              autoNarrate && styles.autoNarrateBtnActive,
+              styles.liveToggleBtn,
+              liveMode && styles.liveToggleBtnActive,
             ]}
-            onPress={handleToggleAutoNarrate}
-            accessibilityLabel={`Auto-Narrate: ${autoNarrate ? "On" : "Off"}`}
+            onPress={handleToggleLiveMode}
+            accessibilityLabel={`Live mode: ${liveMode ? "on" : "off"}. Tap to toggle.`}
             accessibilityRole="switch"
-            accessibilityState={{ checked: autoNarrate }}
+            accessibilityState={{ checked: liveMode }}
           >
-            <MaterialCommunityIcons
-              name="refresh-auto"
-              size={18}
-              color={autoNarrate ? Colors.background : Colors.textSecondary}
+            <View
+              style={[
+                styles.liveToggleDot,
+                liveMode && styles.liveToggleDotActive,
+              ]}
             />
             <Text
               style={[
-                styles.autoNarrateText,
-                autoNarrate && styles.autoNarrateTextActive,
+                styles.liveToggleText,
+                liveMode && styles.liveToggleTextActive,
               ]}
             >
-              Auto-Narrate
+              {liveMode ? "LIVE ON" : "LIVE OFF"}
             </Text>
           </TouchableOpacity>
 
-          {isSpeaking && (
-            <TouchableOpacity
-              style={styles.stopBtn}
-              onPress={handleStopSpeech}
-              accessibilityLabel="Stop narration"
-              accessibilityRole="button"
-            >
-              <Ionicons name="stop-circle" size={18} color={Colors.primary} />
-              <Text style={styles.stopBtnText}>Stop</Text>
-            </TouchableOpacity>
-          )}
+          {/* Status / verbosity badge */}
+          <View style={styles.infoBadge}>
+            <Ionicons
+              name={
+                settings.narrativeVerbosity === "descriptive"
+                  ? "mic"
+                  : "mic-outline"
+              }
+              size={12}
+              color={Colors.textMuted}
+            />
+            <Text style={styles.infoBadgeText}>
+              {settings.narrativeVerbosity === "descriptive"
+                ? "Detailed"
+                : "Concise"}
+            </Text>
+          </View>
+
+          {/* Flash indicator / status chip */}
+          {settings.flashlightAssist ? (
+            <View style={styles.flashBadge}>
+              <Ionicons name="flashlight" size={12} color={Colors.primary} />
+              <Text style={styles.flashBadgeText}>Flash</Text>
+            </View>
+          ) : null}
         </View>
 
-        {/* Main analyze button */}
-        <View style={styles.analyzeRow}>
-          <PulseButton
-            onPress={handleAnalyze}
-            disabled={isProcessing}
-            pulsing={!isProcessing && !isSpeaking}
-            style={styles.analyzeButton}
+        {/* Manual capture button (only in non-live mode) */}
+        {!liveMode && (
+          <TouchableOpacity
+            style={[
+              styles.manualCaptureBtn,
+              (isProcessing || isSpeaking) && styles.manualCaptureBtnDisabled,
+            ]}
+            onPress={handleManualAnalyze}
+            disabled={isProcessing || isSpeaking}
             accessibilityLabel="Analyze current scene"
-            accessibilityHint="Takes a photo and provides an audio description of your surroundings"
+            accessibilityHint="Takes a photo and provides a live audio description"
             accessibilityRole="button"
           >
-            <View style={styles.analyzeButtonInner}>
-              {isProcessing ? (
-                <ActivityIndicator size="large" color={Colors.background} />
-              ) : (
-                <Ionicons name="scan" size={36} color={Colors.background} />
-              )}
-              <Text style={styles.analyzeButtonText}>
-                {isProcessing ? "Analyzing…" : "Analyze & Narrate"}
-              </Text>
-            </View>
-          </PulseButton>
-        </View>
+            {isProcessing ? (
+              <ActivityIndicator size="small" color={Colors.background} />
+            ) : (
+              <Ionicons name="scan" size={20} color={Colors.background} />
+            )}
+            <Text style={styles.manualCaptureBtnText}>
+              {isProcessing ? "Analyzing…" : "Analyze Scene"}
+            </Text>
+          </TouchableOpacity>
+        )}
 
-        {/* Flashlight indicator */}
-        {settings.flashlightAssist && (
-          <View style={styles.flashIndicator}>
-            <Ionicons name="flashlight" size={14} color={Colors.primary} />
-            <Text style={styles.flashIndicatorText}>Flash ON</Text>
-          </View>
+        {/* Stop button when speaking in manual mode */}
+        {!liveMode && isSpeaking && (
+          <TouchableOpacity
+            style={styles.stopBtn}
+            onPress={handleTapToSilence}
+            accessibilityLabel="Stop narration"
+            accessibilityRole="button"
+          >
+            <Ionicons name="stop-circle" size={16} color={Colors.primary} />
+            <Text style={styles.stopBtnText}>Stop Narration</Text>
+          </TouchableOpacity>
         )}
       </View>
     </View>
   );
 }
 
+// ─── Styles ───────────────────────────────────────────────────────────────────
 const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: Colors.background,
   },
+  // Permission
   permissionContainer: {
     flex: 1,
     backgroundColor: Colors.background,
@@ -419,85 +784,155 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: "700",
   },
-  topOverlay: {
+  // Tap-to-silence overlay (invisible, covers camera area minus HUD/controls)
+  tapSilenceLayer: {
+    position: "absolute",
+    top: 80,
+    left: 0,
+    right: 0,
+    bottom: 130,
+    zIndex: 5,
+  },
+  // Top HUD
+  topHud: {
     position: "absolute",
     top: 0,
     left: 0,
     right: 0,
-    backgroundColor: "rgba(0,0,0,0.55)",
-    paddingHorizontal: 20,
-    paddingBottom: 16,
+    backgroundColor: "rgba(0,0,0,0.60)",
+    paddingHorizontal: 16,
+    paddingBottom: 12,
     zIndex: 10,
   },
-  headerRow: {
+  hudRow: {
     flexDirection: "row",
+    alignItems: "center",
     justifyContent: "space-between",
+  },
+  hudLeft: {
+    flex: 1,
     alignItems: "flex-start",
   },
   appTitle: {
     color: Colors.primary,
-    fontSize: 22,
+    fontSize: 17,
     fontWeight: "800",
-    letterSpacing: 0.5,
+    letterSpacing: 0.3,
+    flex: 0,
   },
-  appSubtitle: {
-    color: Colors.textSecondary,
-    fontSize: 12,
-    fontWeight: "500",
-    marginTop: 1,
-  },
-  statusBadge: {
+  manualBadge: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: "rgba(255,255,255,0.1)",
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.15)",
-  },
-  statusBadgeActive: {
-    borderColor: Colors.primary,
-    backgroundColor: Colors.primaryDim,
-  },
-  statusSpinner: {
-    marginRight: 6,
-  },
-  statusText: {
-    color: Colors.text,
-    fontSize: 11,
-    fontWeight: "600",
-  },
-  descriptionOverlay: {
-    position: "absolute",
-    bottom: 220,
-    left: 16,
-    right: 16,
-    maxHeight: 140,
-    backgroundColor: "rgba(0,0,0,0.82)",
-    borderRadius: 16,
+    gap: 4,
+    backgroundColor: "rgba(255,255,255,0.08)",
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 12,
     borderWidth: 1,
     borderColor: Colors.border,
-    padding: 14,
-    zIndex: 10,
   },
-  descriptionScroll: {
-    maxHeight: 116,
+  manualBadgeText: {
+    color: Colors.textSecondary,
+    fontSize: 10,
+    fontWeight: "700",
+    letterSpacing: 1.2,
   },
-  descriptionRow: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-  },
-  descriptionIcon: {
-    marginRight: 8,
-    marginTop: 2,
-  },
-  descriptionText: {
-    color: Colors.text,
-    fontSize: 14,
-    lineHeight: 21,
+  motionBadge: {
     flex: 1,
+    alignItems: "flex-end",
+    backgroundColor: "transparent",
+  },
+  motionBadgeRapid: {},
+  motionBadgeText: {
+    color: "rgba(255,255,255,0.55)",
+    fontSize: 10,
+    fontWeight: "700",
+    letterSpacing: 0.8,
+  },
+  processingBar: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    marginTop: 8,
+    backgroundColor: Colors.primaryDim,
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    borderRadius: 20,
+    alignSelf: "center",
+  },
+  processingText: {
+    color: Colors.primary,
+    fontSize: 11,
+    fontWeight: "700",
+    letterSpacing: 0.5,
+  },
+  // Focus reticle
+  reticleWrapper: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    alignItems: "center",
+    justifyContent: "center",
+    zIndex: 4,
+  },
+  // Silence hint
+  silenceHintWrapper: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    bottom: 195,
+    alignItems: "center",
+    zIndex: 6,
+  },
+  silenceHint: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    backgroundColor: "rgba(0,0,0,0.45)",
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    borderRadius: 20,
+  },
+  silenceHintText: {
+    color: "rgba(255,255,255,0.6)",
+    fontSize: 11,
+    fontWeight: "500",
+  },
+  // Waveform
+  waveformWrapper: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    bottom: 230,
+    alignItems: "center",
+    zIndex: 7,
+  },
+  // Subtitle overlay
+  subtitleOverlay: {
+    position: "absolute",
+    bottom: 120,
+    left: 0,
+    right: 0,
+    maxHeight: 100,
+    backgroundColor: "rgba(0,0,0,0.72)",
+    paddingHorizontal: 18,
+    paddingVertical: 10,
+    zIndex: 8,
+    borderTopWidth: 1,
+    borderBottomWidth: 1,
+    borderColor: "rgba(255,255,255,0.06)",
+  },
+  subtitleScroll: {
+    maxHeight: 80,
+  },
+  subtitleText: {
+    color: "rgba(255,255,255,0.92)",
+    fontSize: 13.5,
+    lineHeight: 20,
     fontWeight: "400",
+    letterSpacing: 0.1,
   },
   errorRow: {
     flexDirection: "row",
@@ -506,102 +941,131 @@ const styles = StyleSheet.create({
   errorText: {
     color: Colors.error,
     fontSize: 13,
-    lineHeight: 20,
-    marginLeft: 8,
+    lineHeight: 19,
     flex: 1,
   },
+  // Bottom controls
   bottomControls: {
     position: "absolute",
     bottom: 0,
     left: 0,
     right: 0,
-    backgroundColor: "rgba(0,0,0,0.75)",
-    paddingTop: 16,
-    paddingHorizontal: 24,
+    backgroundColor: "rgba(0,0,0,0.82)",
+    paddingTop: 12,
+    paddingHorizontal: 18,
     zIndex: 10,
     borderTopWidth: 1,
-    borderTopColor: Colors.border,
+    borderTopColor: "rgba(255,255,255,0.07)",
+    gap: 10,
   },
-  secondaryRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    marginBottom: 14,
-  },
-  autoNarrateBtn: {
+  controlsRow: {
     flexDirection: "row",
     alignItems: "center",
+    gap: 8,
+  },
+  liveToggleBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
     backgroundColor: Colors.surfaceElevated,
     paddingHorizontal: 14,
     paddingVertical: 8,
     borderRadius: 20,
+    borderWidth: 1.5,
+    borderColor: Colors.border,
+  },
+  liveToggleBtnActive: {
+    backgroundColor: "rgba(220,40,40,0.15)",
+    borderColor: "rgba(220,40,40,0.5)",
+  },
+  liveToggleDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
+    backgroundColor: Colors.textMuted,
+  },
+  liveToggleDotActive: {
+    backgroundColor: "#FF3B3B",
+  },
+  liveToggleText: {
+    color: Colors.textMuted,
+    fontSize: 12,
+    fontWeight: "700",
+    letterSpacing: 1.0,
+  },
+  liveToggleTextActive: {
+    color: "#FF5A5A",
+  },
+  infoBadge: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    backgroundColor: Colors.surfaceElevated,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 16,
     borderWidth: 1,
     borderColor: Colors.border,
   },
-  autoNarrateBtnActive: {
-    backgroundColor: Colors.primary,
-    borderColor: Colors.primary,
-  },
-  autoNarrateText: {
-    color: Colors.textSecondary,
-    fontSize: 13,
+  infoBadgeText: {
+    color: Colors.textMuted,
+    fontSize: 11,
     fontWeight: "600",
-    marginLeft: 6,
   },
-  autoNarrateTextActive: {
+  flashBadge: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    backgroundColor: Colors.primaryDim,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: Colors.primary,
+    marginLeft: "auto" as unknown as number,
+  },
+  flashBadgeText: {
+    color: Colors.primary,
+    fontSize: 11,
+    fontWeight: "700",
+  },
+  manualCaptureBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    backgroundColor: Colors.primary,
+    paddingVertical: 13,
+    borderRadius: 24,
+    shadowColor: Colors.primary,
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 0.5,
+    shadowRadius: 12,
+    elevation: 8,
+  },
+  manualCaptureBtnDisabled: {
+    opacity: 0.5,
+  },
+  manualCaptureBtnText: {
     color: Colors.background,
+    fontSize: 15,
+    fontWeight: "800",
+    letterSpacing: 0.3,
   },
   stopBtn: {
     flexDirection: "row",
     alignItems: "center",
-    paddingHorizontal: 14,
-    paddingVertical: 8,
+    justifyContent: "center",
+    gap: 6,
+    paddingVertical: 10,
     borderRadius: 20,
-    borderWidth: 1,
+    borderWidth: 1.5,
     borderColor: Colors.primary,
+    backgroundColor: Colors.primaryDim,
   },
   stopBtnText: {
     color: Colors.primary,
     fontSize: 13,
-    fontWeight: "600",
-    marginLeft: 6,
-  },
-  analyzeRow: {
-    alignItems: "center",
-  },
-  analyzeButton: {
-    width: 200,
-    height: 64,
-    backgroundColor: Colors.primary,
-    borderRadius: 32,
-    shadowColor: Colors.primary,
-    shadowOffset: { width: 0, height: 0 },
-    shadowOpacity: 0.6,
-    shadowRadius: 16,
-    elevation: 10,
-  },
-  analyzeButtonInner: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 10,
-  },
-  analyzeButtonText: {
-    color: Colors.background,
-    fontSize: 16,
-    fontWeight: "800",
-    letterSpacing: 0.3,
-  },
-  flashIndicator: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    marginTop: 10,
-  },
-  flashIndicatorText: {
-    color: Colors.primary,
-    fontSize: 11,
-    fontWeight: "600",
-    marginLeft: 4,
+    fontWeight: "700",
   },
 });

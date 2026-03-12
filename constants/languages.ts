@@ -20,6 +20,8 @@ export const LANGUAGES: Language[] = [
   { code: "hi", name: "Hindi", speechCode: "hi-IN", flag: "🇮🇳" },
   { code: "ru", name: "Russian", speechCode: "ru-RU", flag: "🇷🇺" },
   { code: "nl", name: "Dutch", speechCode: "nl-NL", flag: "🇳🇱" },
+  { code: "tr", name: "Turkish", speechCode: "tr-TR", flag: "🇹🇷" },
+  { code: "vi", name: "Vietnamese", speechCode: "vi-VN", flag: "🇻🇳" },
   { code: "sv", name: "Swedish", speechCode: "sv-SE", flag: "🇸🇪" },
 ];
 

@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Language, DEFAULT_LANGUAGE, LANGUAGES } from "@/constants/languages";
+import type { VerbosityLevel, VoicePersonality } from "@/utils/buildPrompt";
 
 const STORAGE_KEYS = {
   LANGUAGE: "@scenescribe/language",
@@ -8,6 +9,8 @@ const STORAGE_KEYS = {
   VOICE_SPEED: "@scenescribe/voice_speed",
   SCREEN_READER_OPT: "@scenescribe/screen_reader_opt",
   FLASHLIGHT_ASSIST: "@scenescribe/flashlight_assist",
+  NARRATIVE_VERBOSITY: "@scenescribe/narrative_verbosity",
+  VOICE_PERSONALITY: "@scenescribe/voice_personality",
 };
 
 export interface Settings {
@@ -16,6 +19,8 @@ export interface Settings {
   voiceSpeed: number;
   screenReaderOptimized: boolean;
   flashlightAssist: boolean;
+  narrativeVerbosity: VerbosityLevel;
+  voicePersonality: VoicePersonality;
 }
 
 const DEFAULT_SETTINGS: Settings = {
@@ -24,6 +29,8 @@ const DEFAULT_SETTINGS: Settings = {
   voiceSpeed: 1.0,
   screenReaderOptimized: true,
   flashlightAssist: false,
+  narrativeVerbosity: "descriptive",
+  voicePersonality: "professional",
 };
 
 export function useSettings() {
@@ -36,13 +43,16 @@ export function useSettings() {
 
   const loadSettings = async () => {
     try {
-      const [langCode, haptic, speed, srOpt, flash] = await Promise.all([
-        AsyncStorage.getItem(STORAGE_KEYS.LANGUAGE),
-        AsyncStorage.getItem(STORAGE_KEYS.HAPTIC_ENABLED),
-        AsyncStorage.getItem(STORAGE_KEYS.VOICE_SPEED),
-        AsyncStorage.getItem(STORAGE_KEYS.SCREEN_READER_OPT),
-        AsyncStorage.getItem(STORAGE_KEYS.FLASHLIGHT_ASSIST),
-      ]);
+      const [langCode, haptic, speed, srOpt, flash, verbosity, personality] =
+        await Promise.all([
+          AsyncStorage.getItem(STORAGE_KEYS.LANGUAGE),
+          AsyncStorage.getItem(STORAGE_KEYS.HAPTIC_ENABLED),
+          AsyncStorage.getItem(STORAGE_KEYS.VOICE_SPEED),
+          AsyncStorage.getItem(STORAGE_KEYS.SCREEN_READER_OPT),
+          AsyncStorage.getItem(STORAGE_KEYS.FLASHLIGHT_ASSIST),
+          AsyncStorage.getItem(STORAGE_KEYS.NARRATIVE_VERBOSITY),
+          AsyncStorage.getItem(STORAGE_KEYS.VOICE_PERSONALITY),
+        ]);
 
       const savedLanguage = langCode
         ? (LANGUAGES.find((l) => l.code === langCode) ?? DEFAULT_LANGUAGE)
@@ -54,6 +64,14 @@ export function useSettings() {
         voiceSpeed: speed !== null ? parseFloat(speed) : 1.0,
         screenReaderOptimized: srOpt !== null ? srOpt === "true" : true,
         flashlightAssist: flash !== null ? flash === "true" : false,
+        narrativeVerbosity:
+          verbosity === "concise" || verbosity === "descriptive"
+            ? verbosity
+            : "descriptive",
+        voicePersonality:
+          personality === "professional" || personality === "casual"
+            ? personality
+            : "professional",
       });
     } catch (error) {
       console.error("Failed to load settings:", error);
@@ -87,6 +105,22 @@ export function useSettings() {
     await AsyncStorage.setItem(STORAGE_KEYS.FLASHLIGHT_ASSIST, String(enabled));
   }, []);
 
+  const updateNarrativeVerbosity = useCallback(
+    async (verbosity: VerbosityLevel) => {
+      setSettings((prev) => ({ ...prev, narrativeVerbosity: verbosity }));
+      await AsyncStorage.setItem(STORAGE_KEYS.NARRATIVE_VERBOSITY, verbosity);
+    },
+    []
+  );
+
+  const updateVoicePersonality = useCallback(
+    async (personality: VoicePersonality) => {
+      setSettings((prev) => ({ ...prev, voicePersonality: personality }));
+      await AsyncStorage.setItem(STORAGE_KEYS.VOICE_PERSONALITY, personality);
+    },
+    []
+  );
+
   return {
     settings,
     isLoaded,
@@ -95,5 +129,7 @@ export function useSettings() {
     updateVoiceSpeed,
     updateScreenReaderOptimized,
     updateFlashlightAssist,
+    updateNarrativeVerbosity,
+    updateVoicePersonality,
   };
 }

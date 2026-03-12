@@ -16,6 +16,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAppContext } from "@/hooks/useAppContext";
 import { Colors } from "@/constants/theme";
 import { LANGUAGES, Language } from "@/constants/languages";
+import type { VerbosityLevel, VoicePersonality } from "@/utils/buildPrompt";
 
 const SPEED_OPTIONS = [
   { label: "0.5×", value: 0.5 },
@@ -72,6 +73,55 @@ function SettingRow({
   return content;
 }
 
+// ─── Chip Toggle Row ──────────────────────────────────────────────────────────
+interface ChipToggleRowProps<T extends string> {
+  options: { label: string; value: T; description?: string }[];
+  selected: T;
+  onSelect: (value: T) => void;
+}
+function ChipToggleRow<T extends string>({
+  options,
+  selected,
+  onSelect,
+}: ChipToggleRowProps<T>) {
+  return (
+    <View style={styles.chipRow}>
+      {options.map((opt) => (
+        <TouchableOpacity
+          key={opt.value}
+          style={[
+            styles.chip,
+            selected === opt.value && styles.chipActive,
+          ]}
+          onPress={() => onSelect(opt.value)}
+          accessibilityRole="radio"
+          accessibilityState={{ selected: selected === opt.value }}
+          accessibilityLabel={opt.label + (opt.description ? ` — ${opt.description}` : "")}
+        >
+          <Text
+            style={[
+              styles.chipText,
+              selected === opt.value && styles.chipTextActive,
+            ]}
+          >
+            {opt.label}
+          </Text>
+          {opt.description && (
+            <Text
+              style={[
+                styles.chipSubText,
+                selected === opt.value && styles.chipSubTextActive,
+              ]}
+            >
+              {opt.description}
+            </Text>
+          )}
+        </TouchableOpacity>
+      ))}
+    </View>
+  );
+}
+
 export default function SettingsScreen() {
   const insets = useSafeAreaInsets();
   const {
@@ -81,6 +131,8 @@ export default function SettingsScreen() {
     updateVoiceSpeed,
     updateScreenReaderOptimized,
     updateFlashlightAssist,
+    updateNarrativeVerbosity,
+    updateVoicePersonality,
   } = useAppContext();
 
   const [langModalVisible, setLangModalVisible] = useState(false);
@@ -98,15 +150,23 @@ export default function SettingsScreen() {
   };
 
   const handleToggleHaptic = async (val: boolean) => {
-    if (val) {
-      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-    }
+    if (val) Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     await updateHapticEnabled(val);
   };
 
   const handleSpeedSelect = async (speed: number) => {
     triggerHaptic();
     await updateVoiceSpeed(speed);
+  };
+
+  const handleVerbositySelect = async (v: VerbosityLevel) => {
+    triggerHaptic();
+    await updateNarrativeVerbosity(v);
+  };
+
+  const handlePersonalitySelect = async (p: VoicePersonality) => {
+    triggerHaptic();
+    await updateVoicePersonality(p);
   };
 
   return (
@@ -124,7 +184,7 @@ export default function SettingsScreen() {
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
       >
-        {/* Narration Section */}
+        {/* ── Narration Section ──────────────────────────── */}
         <Text style={styles.sectionTitle}>Narration</Text>
         <View style={styles.sectionCard}>
           {/* Language */}
@@ -170,7 +230,9 @@ export default function SettingsScreen() {
                 onPress={() => handleSpeedSelect(opt.value)}
                 accessibilityLabel={`Voice speed ${opt.label}`}
                 accessibilityRole="radio"
-                accessibilityState={{ selected: settings.voiceSpeed === opt.value }}
+                accessibilityState={{
+                  selected: settings.voiceSpeed === opt.value,
+                }}
               >
                 <Text
                   style={[
@@ -184,9 +246,77 @@ export default function SettingsScreen() {
               </TouchableOpacity>
             ))}
           </View>
+
+          <View style={styles.divider} />
+
+          {/* Narrative Verbosity */}
+          <View style={styles.settingRow}>
+            <View style={styles.settingIcon}>
+              <Ionicons
+                name="document-text-outline"
+                size={20}
+                color={Colors.primary}
+              />
+            </View>
+            <View style={styles.settingContent}>
+              <Text style={styles.settingLabel}>Narrative Verbosity</Text>
+              <Text style={styles.settingSubtitle}>
+                Controls description detail level
+              </Text>
+            </View>
+          </View>
+          <View style={{ paddingHorizontal: 16, paddingBottom: 14 }}>
+            <ChipToggleRow<VerbosityLevel>
+              options={[
+                {
+                  label: "Concise",
+                  value: "concise",
+                  description: "One-line headlines",
+                },
+                {
+                  label: "Descriptive",
+                  value: "descriptive",
+                  description: "Rich storyteller",
+                },
+              ]}
+              selected={settings.narrativeVerbosity}
+              onSelect={handleVerbositySelect}
+            />
+          </View>
+
+          <View style={styles.divider} />
+
+          {/* Voice Personality */}
+          <View style={styles.settingRow}>
+            <View style={styles.settingIcon}>
+              <Ionicons name="mic-outline" size={20} color={Colors.primary} />
+            </View>
+            <View style={styles.settingContent}>
+              <Text style={styles.settingLabel}>Voice Personality</Text>
+              <Text style={styles.settingSubtitle}>Tone of the narrator</Text>
+            </View>
+          </View>
+          <View style={{ paddingHorizontal: 16, paddingBottom: 14 }}>
+            <ChipToggleRow<VoicePersonality>
+              options={[
+                {
+                  label: "Professional",
+                  value: "professional",
+                  description: "Broadcaster tone",
+                },
+                {
+                  label: "Casual",
+                  value: "casual",
+                  description: "Conversational",
+                },
+              ]}
+              selected={settings.voicePersonality}
+              onSelect={handlePersonalitySelect}
+            />
+          </View>
         </View>
 
-        {/* Accessibility Section */}
+        {/* ── Accessibility Section ──────────────────────── */}
         <Text style={styles.sectionTitle}>Accessibility</Text>
         <View style={styles.sectionCard}>
           {/* Haptic Feedback */}
@@ -254,7 +384,7 @@ export default function SettingsScreen() {
               <Ionicons name="flashlight" size={20} color={Colors.primary} />
             }
             label="Flashlight Assist"
-            subtitle="Automatically enable torch when analyzing"
+            subtitle="Enable torch while analyzing"
             right={
               <Switch
                 value={settings.flashlightAssist}
@@ -275,7 +405,7 @@ export default function SettingsScreen() {
           />
         </View>
 
-        {/* About Section */}
+        {/* ── About Section ─────────────────────────────── */}
         <Text style={styles.sectionTitle}>About</Text>
         <View style={styles.sectionCard}>
           <View style={styles.aboutContent}>
@@ -286,15 +416,27 @@ export default function SettingsScreen() {
               <View style={styles.appLogoText}>
                 <Text style={styles.appName}>Scenescribe</Text>
                 <Text style={styles.appVersion}>
-                  AI-Powered Visual Narrator · v1.0
+                  Live AI Commentator · v2.0
                 </Text>
               </View>
             </View>
             <Text style={styles.aboutText}>
-              Scenescribe uses advanced AI to analyze your surroundings and
-              deliver natural-sounding audio descriptions — helping you navigate
-              and understand the world around you.
+              Scenescribe uses advanced AI vision and device motion sensors to
+              deliver intelligent, continuous live commentary about your
+              surroundings — adapting its detail level to your movement.
             </Text>
+            <View style={styles.featureList}>
+              {[
+                "📡  Continuous Live Mode with auto-loop",
+                "🏃  Motion-adaptive description depth",
+                "🌍  17 natively-composed languages",
+                "🎙️  Professional & Casual narrator styles",
+              ].map((f) => (
+                <Text key={f} style={styles.featureItem}>
+                  {f}
+                </Text>
+              ))}
+            </View>
           </View>
         </View>
 
@@ -319,7 +461,7 @@ export default function SettingsScreen() {
           <View style={styles.modalHandle} />
           <Text style={styles.modalTitle}>Select Language</Text>
           <Text style={styles.modalSubtitle}>
-            AI narration will be delivered in your selected language.
+            AI narration is composed natively in the selected language.
           </Text>
           <FlatList
             data={LANGUAGES}
@@ -396,12 +538,8 @@ const styles = StyleSheet.create({
     fontWeight: "500",
     marginTop: 2,
   },
-  scroll: {
-    flex: 1,
-  },
-  scrollContent: {
-    padding: 20,
-  },
+  scroll: { flex: 1 },
+  scrollContent: { padding: 20 },
   sectionTitle: {
     color: Colors.primary,
     fontSize: 12,
@@ -434,9 +572,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     marginRight: 12,
   },
-  settingContent: {
-    flex: 1,
-  },
+  settingContent: { flex: 1 },
   settingLabel: {
     color: Colors.text,
     fontSize: 15,
@@ -447,14 +583,13 @@ const styles = StyleSheet.create({
     fontSize: 12,
     marginTop: 2,
   },
-  settingRight: {
-    marginLeft: 8,
-  },
+  settingRight: { marginLeft: 8 },
   divider: {
     height: 1,
     backgroundColor: Colors.border,
     marginLeft: 64,
   },
+  // Speed chips
   speedOptions: {
     flexDirection: "row",
     flexWrap: "wrap",
@@ -479,12 +614,41 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: "600",
   },
-  speedChipTextActive: {
-    color: Colors.primary,
+  speedChipTextActive: { color: Colors.primary },
+  // Chip toggle
+  chipRow: {
+    flexDirection: "row",
+    gap: 8,
   },
-  aboutContent: {
-    padding: 16,
+  chip: {
+    flex: 1,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: 14,
+    borderWidth: 1.5,
+    borderColor: Colors.border,
+    backgroundColor: Colors.surfaceElevated,
+    alignItems: "center",
   },
+  chipActive: {
+    borderColor: Colors.primary,
+    backgroundColor: Colors.primaryDim,
+  },
+  chipText: {
+    color: Colors.textSecondary,
+    fontSize: 13,
+    fontWeight: "700",
+  },
+  chipTextActive: { color: Colors.primary },
+  chipSubText: {
+    color: Colors.textMuted,
+    fontSize: 10,
+    marginTop: 2,
+    fontWeight: "500",
+  },
+  chipSubTextActive: { color: "rgba(255,215,0,0.65)" },
+  // About
+  aboutContent: { padding: 16 },
   appLogoRow: {
     flexDirection: "row",
     alignItems: "center",
@@ -499,9 +663,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     marginRight: 14,
   },
-  appLogoText: {
-    flex: 1,
-  },
+  appLogoText: { flex: 1 },
   appName: {
     color: Colors.text,
     fontSize: 18,
@@ -516,10 +678,15 @@ const styles = StyleSheet.create({
     color: Colors.textSecondary,
     fontSize: 13,
     lineHeight: 20,
+    marginBottom: 12,
   },
-  bottomSpacer: {
-    height: 32,
+  featureList: { gap: 6 },
+  featureItem: {
+    color: Colors.textSecondary,
+    fontSize: 12,
+    lineHeight: 18,
   },
+  bottomSpacer: { height: 32 },
   // Modal
   modalBackdrop: {
     flex: 1,
@@ -531,7 +698,7 @@ const styles = StyleSheet.create({
     borderTopRightRadius: 24,
     paddingHorizontal: 20,
     paddingTop: 12,
-    maxHeight: "75%",
+    maxHeight: "78%",
     borderWidth: 1,
     borderColor: Colors.border,
     borderBottomWidth: 0,
@@ -556,34 +723,24 @@ const styles = StyleSheet.create({
     marginBottom: 16,
     lineHeight: 18,
   },
-  langList: {
-    maxHeight: 380,
-  },
+  langList: { maxHeight: 420 },
   langItem: {
     flexDirection: "row",
     alignItems: "center",
-    paddingVertical: 13,
+    paddingVertical: 12,
     paddingHorizontal: 12,
     borderRadius: 12,
-    marginBottom: 4,
+    marginBottom: 3,
   },
-  langItemSelected: {
-    backgroundColor: Colors.primaryDim,
-  },
-  langFlag: {
-    fontSize: 22,
-    marginRight: 14,
-  },
+  langItemSelected: { backgroundColor: Colors.primaryDim },
+  langFlag: { fontSize: 22, marginRight: 14 },
   langName: {
     flex: 1,
     color: Colors.text,
     fontSize: 15,
     fontWeight: "500",
   },
-  langNameSelected: {
-    color: Colors.primary,
-    fontWeight: "700",
-  },
+  langNameSelected: { color: Colors.primary, fontWeight: "700" },
   modalCloseBtn: {
     marginTop: 8,
     paddingVertical: 14,

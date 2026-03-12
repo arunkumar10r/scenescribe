@@ -2,6 +2,7 @@ import React, { createContext, useContext, ReactNode } from "react";
 import { useSettings, Settings } from "@/hooks/useSettings";
 import { useHistory, NarrationEntry } from "@/hooks/useHistory";
 import { Language } from "@/constants/languages";
+import type { VerbosityLevel, VoicePersonality } from "@/utils/buildPrompt";
 
 interface AppContextType {
   settings: Settings;
@@ -11,6 +12,8 @@ interface AppContextType {
   updateVoiceSpeed: (speed: number) => Promise<void>;
   updateScreenReaderOptimized: (enabled: boolean) => Promise<void>;
   updateFlashlightAssist: (enabled: boolean) => Promise<void>;
+  updateNarrativeVerbosity: (verbosity: VerbosityLevel) => Promise<void>;
+  updateVoicePersonality: (personality: VoicePersonality) => Promise<void>;
   history: NarrationEntry[];
   isHistoryLoaded: boolean;
   addEntry: (
@@ -33,6 +36,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     updateVoiceSpeed,
     updateScreenReaderOptimized,
     updateFlashlightAssist,
+    updateNarrativeVerbosity,
+    updateVoicePersonality,
   } = useSettings();
 
   const {
@@ -53,6 +58,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
         updateVoiceSpeed,
         updateScreenReaderOptimized,
         updateFlashlightAssist,
+        updateNarrativeVerbosity,
+        updateVoicePersonality,
         history,
         isHistoryLoaded,
         addEntry,
