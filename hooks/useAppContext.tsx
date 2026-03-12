@@ -23,6 +23,7 @@ interface AppContextType {
   ) => Promise<NarrationEntry>;
   clearHistory: () => Promise<void>;
   removeEntry: (id: string) => Promise<void>;
+  toggleFavorite: (id: string) => Promise<void>;
 }
 
 const AppContext = createContext<AppContextType | null>(null);
@@ -46,6 +47,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     addEntry,
     clearHistory,
     removeEntry,
+    toggleFavorite,
   } = useHistory();
 
   return (
@@ -65,6 +67,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         addEntry,
         clearHistory,
         removeEntry,
+        toggleFavorite,
       }}
     >
       {children}

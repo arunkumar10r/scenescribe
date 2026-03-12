@@ -10,6 +10,7 @@ export interface NarrationEntry {
   description: string;
   languageCode: string;
   languageName: string;
+  isFavorite?: boolean;
 }
 
 export function useHistory() {
@@ -75,11 +76,24 @@ export function useHistory() {
     });
   }, []);
 
+  const toggleFavorite = useCallback(async (id: string) => {
+    setHistory((prev) => {
+      const updated = prev.map((e) =>
+        e.id === id ? { ...e, isFavorite: !e.isFavorite } : e
+      );
+      AsyncStorage.setItem(HISTORY_KEY, JSON.stringify(updated)).catch(
+        console.error
+      );
+      return updated;
+    });
+  }, []);
+
   return {
     history,
     isLoaded,
     addEntry,
     clearHistory,
     removeEntry,
+    toggleFavorite,
   };
 }

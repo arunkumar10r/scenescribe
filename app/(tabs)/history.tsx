@@ -41,22 +41,20 @@ interface HistoryItemProps {
   entry: NarrationEntry;
   onReplay: (entry: NarrationEntry) => void;
   onDelete: (id: string) => void;
+  onToggleFavorite: (id: string) => void;
   isReplaying: boolean;
-  hapticEnabled: boolean;
-  voiceSpeed: number;
 }
 
 function HistoryItem({
   entry,
   onReplay,
   onDelete,
+  onToggleFavorite,
   isReplaying,
-  hapticEnabled,
-  voiceSpeed,
 }: HistoryItemProps) {
   return (
     <View
-      style={styles.historyCard}
+      style={[styles.historyCard, entry.isFavorite && styles.historyCardFavorite]}
       accessible={true}
       accessibilityLabel={`Narration from ${formatTimestamp(entry.timestamp)}: ${entry.description}`}
     >
@@ -73,15 +71,30 @@ function HistoryItem({
             <Text style={styles.langBadgeText}>{entry.languageName}</Text>
           </View>
         </View>
-        <TouchableOpacity
-          onPress={() => onDelete(entry.id)}
-          style={styles.deleteBtn}
-          accessibilityLabel="Delete this narration"
-          accessibilityRole="button"
-          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-        >
-          <Ionicons name="trash-outline" size={16} color={Colors.textMuted} />
-        </TouchableOpacity>
+        <View style={styles.cardActions}>
+          <TouchableOpacity
+            onPress={() => onToggleFavorite(entry.id)}
+            style={styles.favoriteBtn}
+            accessibilityLabel={entry.isFavorite ? "Remove from favorites" : "Add to favorites"}
+            accessibilityRole="button"
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          >
+            <Ionicons
+              name={entry.isFavorite ? "star" : "star-outline"}
+              size={18}
+              color={entry.isFavorite ? Colors.primary : Colors.textMuted}
+            />
+          </TouchableOpacity>
+          <TouchableOpacity
+            onPress={() => onDelete(entry.id)}
+            style={styles.deleteBtn}
+            accessibilityLabel="Delete this narration"
+            accessibilityRole="button"
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          >
+            <Ionicons name="trash-outline" size={16} color={Colors.textMuted} />
+          </TouchableOpacity>
+        </View>
       </View>
 
       <Text style={styles.descriptionText} numberOfLines={4}>
@@ -109,11 +122,25 @@ function HistoryItem({
   );
 }
 
+type FilterMode = "all" | "favorites";
+
 export default function HistoryScreen() {
   const insets = useSafeAreaInsets();
-  const { history, isHistoryLoaded, clearHistory, removeEntry, settings } =
-    useAppContext();
+  const {
+    history,
+    isHistoryLoaded,
+    clearHistory,
+    removeEntry,
+    toggleFavorite,
+    settings,
+  } = useAppContext();
   const [replayingId, setReplayingId] = useState<string | null>(null);
+  const [filterMode, setFilterMode] = useState<FilterMode>("all");
+
+  const filteredHistory =
+    filterMode === "favorites" ? history.filter((e) => e.isFavorite) : history;
+
+  const favoriteCount = history.filter((e) => e.isFavorite).length;
 
   const handleReplay = useCallback(
     async (entry: NarrationEntry) => {
@@ -122,13 +149,11 @@ export default function HistoryScreen() {
       }
 
       if (replayingId === entry.id) {
-        // Stop
         await Speech.stop();
         setReplayingId(null);
         return;
       }
 
-      // Stop any current speech
       await Speech.stop();
       setReplayingId(entry.id);
 
@@ -157,6 +182,16 @@ export default function HistoryScreen() {
     [removeEntry, replayingId, settings.hapticEnabled]
   );
 
+  const handleToggleFavorite = useCallback(
+    (id: string) => {
+      if (settings.hapticEnabled) {
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+      }
+      toggleFavorite(id);
+    },
+    [toggleFavorite, settings.hapticEnabled]
+  );
+
   const handleClearAll = useCallback(() => {
     Alert.alert(
       "Clear History",
@@ -170,9 +205,7 @@ export default function HistoryScreen() {
             await Speech.stop();
             setReplayingId(null);
             if (settings.hapticEnabled) {
-              Haptics.notificationAsync(
-                Haptics.NotificationFeedbackType.Warning
-              );
+              Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
             }
             clearHistory();
           },
@@ -181,16 +214,29 @@ export default function HistoryScreen() {
     );
   }, [clearHistory, settings.hapticEnabled]);
 
+  const handleFilterChange = useCallback(
+    (mode: FilterMode) => {
+      if (settings.hapticEnabled) {
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+      }
+      setFilterMode(mode);
+    },
+    [settings.hapticEnabled]
+  );
+
   const renderItem = ({ item }: { item: NarrationEntry }) => (
     <HistoryItem
       entry={item}
       onReplay={handleReplay}
       onDelete={handleDelete}
+      onToggleFavorite={handleToggleFavorite}
       isReplaying={replayingId === item.id}
-      hapticEnabled={settings.hapticEnabled}
-      voiceSpeed={settings.voiceSpeed}
     />
   );
+
+  const showEmptyFavorites =
+    filterMode === "favorites" && filteredHistory.length === 0 && history.length > 0;
+  const showEmptyHistory = filterMode === "all" && history.length === 0;
 
   return (
     <View style={[styles.container, { paddingTop: insets.top }]}>
@@ -201,7 +247,9 @@ export default function HistoryScreen() {
             History
           </Text>
           <Text style={styles.headerSubtitle}>
-            {history.length} narration{history.length !== 1 ? "s" : ""}
+            {filterMode === "favorites"
+              ? `${favoriteCount} favorite${favoriteCount !== 1 ? "s" : ""}`
+              : `${history.length} narration${history.length !== 1 ? "s" : ""}`}
           </Text>
         </View>
         {history.length > 0 && (
@@ -217,12 +265,83 @@ export default function HistoryScreen() {
         )}
       </View>
 
+      {/* Filter Tabs */}
+      {history.length > 0 && (
+        <View style={styles.filterRow}>
+          <TouchableOpacity
+            style={[styles.filterTab, filterMode === "all" && styles.filterTabActive]}
+            onPress={() => handleFilterChange("all")}
+            accessibilityLabel="Show all narrations"
+            accessibilityRole="tab"
+            accessibilityState={{ selected: filterMode === "all" }}
+          >
+            <Ionicons
+              name="list"
+              size={13}
+              color={filterMode === "all" ? Colors.primary : Colors.textMuted}
+              style={{ marginRight: 5 }}
+            />
+            <Text
+              style={[
+                styles.filterTabText,
+                filterMode === "all" && styles.filterTabTextActive,
+              ]}
+            >
+              All
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={[
+              styles.filterTab,
+              filterMode === "favorites" && styles.filterTabActive,
+            ]}
+            onPress={() => handleFilterChange("favorites")}
+            accessibilityLabel={`Show favorites, ${favoriteCount} saved`}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: filterMode === "favorites" }}
+          >
+            <Ionicons
+              name="star"
+              size={13}
+              color={filterMode === "favorites" ? Colors.primary : Colors.textMuted}
+              style={{ marginRight: 5 }}
+            />
+            <Text
+              style={[
+                styles.filterTabText,
+                filterMode === "favorites" && styles.filterTabTextActive,
+              ]}
+            >
+              Favorites
+            </Text>
+            {favoriteCount > 0 && (
+              <View
+                style={[
+                  styles.filterBadge,
+                  filterMode === "favorites" && styles.filterBadgeActive,
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.filterBadgeText,
+                    filterMode === "favorites" && styles.filterBadgeTextActive,
+                  ]}
+                >
+                  {favoriteCount}
+                </Text>
+              </View>
+            )}
+          </TouchableOpacity>
+        </View>
+      )}
+
       {/* Content */}
       {!isHistoryLoaded ? (
         <View style={styles.centerContent}>
           <ActivityIndicator color={Colors.primary} size="large" />
         </View>
-      ) : history.length === 0 ? (
+      ) : showEmptyHistory ? (
         <View style={styles.centerContent}>
           <MaterialCommunityIcons
             name="history"
@@ -235,9 +354,18 @@ export default function HistoryScreen() {
             building your history.
           </Text>
         </View>
+      ) : showEmptyFavorites ? (
+        <View style={styles.centerContent}>
+          <Ionicons name="star-outline" size={72} color={Colors.textMuted} />
+          <Text style={styles.emptyTitle}>No Favorites Yet</Text>
+          <Text style={styles.emptyText}>
+            Tap the ★ icon on any narration card to bookmark it here for quick
+            access.
+          </Text>
+        </View>
       ) : (
         <FlatList
-          data={history}
+          data={filteredHistory}
           keyExtractor={(item) => item.id}
           renderItem={renderItem}
           contentContainerStyle={styles.listContent}
@@ -290,6 +418,56 @@ const styles = StyleSheet.create({
     fontWeight: "600",
     marginLeft: 5,
   },
+  // ── Filter Tabs ───────────────────────────────────────────────────────────
+  filterRow: {
+    flexDirection: "row",
+    paddingHorizontal: 20,
+    paddingVertical: 12,
+    gap: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: Colors.border,
+  },
+  filterTab: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    borderRadius: 20,
+    borderWidth: 1.5,
+    borderColor: Colors.border,
+    backgroundColor: Colors.surface,
+  },
+  filterTabActive: {
+    borderColor: Colors.primary,
+    backgroundColor: Colors.primaryDim,
+  },
+  filterTabText: {
+    color: Colors.textMuted,
+    fontSize: 13,
+    fontWeight: "600",
+  },
+  filterTabTextActive: {
+    color: Colors.primary,
+  },
+  filterBadge: {
+    backgroundColor: Colors.border,
+    borderRadius: 8,
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+    marginLeft: 5,
+  },
+  filterBadgeActive: {
+    backgroundColor: Colors.primary,
+  },
+  filterBadgeText: {
+    color: Colors.textMuted,
+    fontSize: 10,
+    fontWeight: "700",
+  },
+  filterBadgeTextActive: {
+    color: Colors.background,
+  },
+  // ── Empty / Loading ───────────────────────────────────────────────────────
   centerContent: {
     flex: 1,
     alignItems: "center",
@@ -309,9 +487,11 @@ const styles = StyleSheet.create({
     lineHeight: 22,
     textAlign: "center",
   },
+  // ── List ──────────────────────────────────────────────────────────────────
   listContent: {
     padding: 16,
     gap: 12,
+    paddingBottom: 32,
   },
   historyCard: {
     backgroundColor: Colors.surface,
@@ -319,6 +499,10 @@ const styles = StyleSheet.create({
     padding: 16,
     borderWidth: 1,
     borderColor: Colors.border,
+  },
+  historyCardFavorite: {
+    borderColor: "rgba(255,215,0,0.4)",
+    backgroundColor: Colors.surfaceElevated,
   },
   cardHeader: {
     flexDirection: "row",
@@ -350,6 +534,14 @@ const styles = StyleSheet.create({
     color: Colors.primary,
     fontSize: 10,
     fontWeight: "600",
+  },
+  cardActions: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
+  favoriteBtn: {
+    padding: 4,
   },
   deleteBtn: {
     padding: 4,

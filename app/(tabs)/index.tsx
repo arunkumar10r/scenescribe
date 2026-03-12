@@ -235,6 +235,70 @@ function FocusReticle({ size = 90 }: { size?: number }) {
   );
 }
 
+// ─── Animated Subtitle ────────────────────────────────────────────────────────
+// Smooth fade-in + slide-up whenever the text content changes.
+interface AnimatedSubtitleProps {
+  text: string;
+  isError?: boolean;
+}
+function AnimatedSubtitle({ text, isError = false }: AnimatedSubtitleProps) {
+  const opacity = useSharedValue(0);
+  const translateY = useSharedValue(14);
+
+  useEffect(() => {
+    // Reset position, then animate in with a gentle slide-up
+    opacity.value = 0;
+    translateY.value = 14;
+    opacity.value = withTiming(1, { duration: 320, easing: Easing.out(Easing.ease) });
+    translateY.value = withTiming(0, { duration: 320, easing: Easing.out(Easing.ease) });
+  }, [text, opacity, translateY]);
+
+  const animStyle = useAnimatedStyle(() => ({
+    opacity: opacity.value,
+    transform: [{ translateY: translateY.value }],
+  }));
+
+  if (isError) {
+    return (
+      <Animated.View style={[subtitleAnimStyles.errorRow, animStyle]}>
+        <Ionicons
+          name="alert-circle"
+          size={16}
+          color={Colors.error}
+          style={{ marginRight: 6 }}
+        />
+        <Text style={subtitleAnimStyles.errorText}>{text}</Text>
+      </Animated.View>
+    );
+  }
+
+  return (
+    <Animated.View style={animStyle}>
+      <Text style={subtitleAnimStyles.subtitleText}>{text}</Text>
+    </Animated.View>
+  );
+}
+
+const subtitleAnimStyles = StyleSheet.create({
+  errorRow: {
+    flexDirection: "row",
+    alignItems: "center",
+  },
+  errorText: {
+    color: Colors.error,
+    fontSize: 13,
+    lineHeight: 19,
+    flex: 1,
+  },
+  subtitleText: {
+    color: "rgba(255,255,255,0.92)",
+    fontSize: 13.5,
+    lineHeight: 20,
+    fontWeight: "400",
+    letterSpacing: 0.1,
+  },
+});
+
 // ─── Main Screen ──────────────────────────────────────────────────────────────
 export default function CameraScreen() {
   const insets = useSafeAreaInsets();
@@ -260,6 +324,8 @@ export default function CameraScreen() {
   // Tracks the last description that was actually narrated — used for the
   // client-side similarity filter so the Live Commentator stays dynamic.
   const lastSpokenRef = useRef<string>("");
+  // Tracks consecutive AI failures for connectivity-aware retry back-off
+  const consecutiveFailsRef = useRef(0);
 
   const { settings, addEntry } = useAppContext();
   const { analyzeImage } = useImageAnalysis();
@@ -337,15 +403,17 @@ export default function CameraScreen() {
   );
 
   // ── Schedule next live-loop capture ─────────────────────────────────────
-  // Uses a ref to call handleAnalyze — avoids circular deps in useCallback
-  const scheduleNextCapture = useCallback(() => {
+  // Uses a ref to call handleAnalyze — avoids circular deps in useCallback.
+  // `delay` defaults to 700 ms (normal cadence); a longer value is passed
+  // after a network failure to implement connectivity back-off.
+  const scheduleNextCapture = useCallback((delay = 700) => {
     if (!liveModeRef.current) return;
     if (nextTimerRef.current) clearTimeout(nextTimerRef.current);
     nextTimerRef.current = setTimeout(() => {
       if (liveModeRef.current && !isProcessingRef.current) {
         analyzeCallbackRef.current?.();
       }
-    }, 700);
+    }, delay);
   }, []);
 
   // ── Main capture-analyze-narrate cycle ──────────────────────────────────
@@ -355,6 +423,9 @@ export default function CameraScreen() {
     setErrorMsg("");
     setStatus("capturing");
     triggerHaptic("medium");
+
+    // Retry delay — overridden below on network failure for back-off
+    let retryDelay = 700;
 
     try {
       const photo = await cameraRef.current?.takePictureAsync({
@@ -379,6 +450,9 @@ export default function CameraScreen() {
       const result = await analyzeImage({ imageUrl: photo.uri, prompt });
 
       if (result && typeof result === "string") {
+        // ── Success — reset connectivity failure counter ──────────────────
+        consecutiveFailsRef.current = 0;
+
         // ── Similarity gate ─────────────────────────────────────────────────
         // Skip narration when the new description is >80 % similar to the
         // last one that was actually spoken.  This keeps the Live Commentator
@@ -429,21 +503,39 @@ export default function CameraScreen() {
         throw new Error("No description received");
       }
     } catch (err) {
+      // ── Connectivity back-off ──────────────────────────────────────────
+      // Increment failure counter and scale retry delay so intermittent
+      // signal drops don't spam the API or cause jarring rapid failures.
+      consecutiveFailsRef.current += 1;
+      const failCount = Math.min(consecutiveFailsRef.current, 5);
+      // Back-off: 1.5 s → 3 s → 4.5 s → 6 s → 7.5 s (capped at 8 s)
+      retryDelay = Math.min(1500 * failCount, 8000);
+
       const msg =
         err instanceof Error ? err.message : "Analysis failed. Please retry.";
       setErrorMsg(msg);
       setStatus("idle");
+
+      // Primary error haptic
       triggerHaptic("error");
+
+      // Secondary pulse after 380 ms to signal "connectivity issue, retrying"
+      if (settings.hapticEnabled) {
+        setTimeout(() => {
+          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+        }, 380);
+      }
     } finally {
       isProcessingRef.current = false;
-      // Continue the live loop regardless of success/error
-      scheduleNextCapture();
+      // Continue the live loop; pass the back-off delay on failure
+      scheduleNextCapture(retryDelay);
     }
   }, [
     settings.language,
     settings.voiceSpeed,
     settings.narrativeVerbosity,
     settings.voicePersonality,
+    settings.hapticEnabled,
     motionLevel,
     analyzeImage,
     addEntry,
@@ -650,19 +742,10 @@ export default function CameraScreen() {
             showsVerticalScrollIndicator={false}
             accessibilityLabel="Live scene description"
           >
-            {errorMsg ? (
-              <View style={styles.errorRow}>
-                <Ionicons
-                  name="alert-circle"
-                  size={16}
-                  color={Colors.error}
-                  style={{ marginRight: 6 }}
-                />
-                <Text style={styles.errorText}>{errorMsg}</Text>
-              </View>
-            ) : (
-              <Text style={styles.subtitleText}>{description}</Text>
-            )}
+            <AnimatedSubtitle
+              text={errorMsg || description}
+              isError={!!errorMsg}
+            />
           </ScrollView>
         </View>
       )}
