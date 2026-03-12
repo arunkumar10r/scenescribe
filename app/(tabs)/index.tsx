@@ -32,6 +32,7 @@ import { Accelerometer } from "expo-sensors";
 import { useAppContext } from "@/hooks/useAppContext";
 import { Colors } from "@/constants/theme";
 import { buildNarratorPrompt } from "@/utils/buildPrompt";
+import { isTooSimilar } from "@/utils/stringSimilarity";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 type AnalysisStatus =
@@ -256,6 +257,9 @@ export default function CameraScreen() {
   const nextTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const cameraStartTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const motionHistoryRef = useRef<number[]>([]);
+  // Tracks the last description that was actually narrated — used for the
+  // client-side similarity filter so the Live Commentator stays dynamic.
+  const lastSpokenRef = useRef<string>("");
 
   const { settings, addEntry } = useAppContext();
   const { analyzeImage } = useImageAnalysis();
@@ -374,6 +378,20 @@ export default function CameraScreen() {
       const result = await analyzeImage({ imageUrl: photo.uri, prompt });
 
       if (result && typeof result === "string") {
+        // ── Similarity gate ─────────────────────────────────────────────────
+        // Skip narration when the new description is >80 % similar to the
+        // last one that was actually spoken.  This keeps the Live Commentator
+        // dynamic and non-repetitive, matching the Python reference logic.
+        if (isTooSimilar(result, lastSpokenRef.current, 0.8)) {
+          // Still update the subtitle text so the UI reflects the latest
+          // analysis, but do not speak it out loud.
+          setDescription(result);
+          setStatus("idle");
+          // Do NOT save to history — it would just be a duplicate entry.
+          return; // finally block still runs → scheduleNextCapture()
+        }
+        // ────────────────────────────────────────────────────────────────────
+
         setDescription(result);
         triggerHaptic("success");
 
@@ -402,6 +420,10 @@ export default function CameraScreen() {
             },
           });
         });
+
+        // Record the description we just spoke so the next cycle can compare
+        // against it.
+        lastSpokenRef.current = result;
       } else {
         throw new Error("No description received");
       }
